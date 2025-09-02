@@ -1,0 +1,75 @@
+spring:
+  application:
+    name: identity-access-manager
+  
+  datasource:
+    url: jdbc:postgresql://localhost:5432/iam_db
+    username: ${DB_USERNAME:iam_user}
+    password: ${DB_PASSWORD:iam_password}
+    driver-class-name: org.postgresql.Driver
+  
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+
+  security:
+    oauth2:
+      authorization-server:
+        issuer-url: ${ISSUER_URL:http://localhost:8080}
+        client:
+          registration:
+            default-client:
+              client-id: ${CLIENT_ID:default-client}
+              client-secret: ${CLIENT_SECRET:default-secret}
+              client-authentication-methods:
+                - client_secret_basic
+              authorization-grant-types:
+                - authorization_code
+                - refresh_token
+              redirect-uris:
+                - ${REDIRECT_URI:http://localhost:3000/callback}
+              scopes:
+                - openid
+                - profile
+                - email
+
+jwt:
+  secret: ${JWT_SECRET:your-256-bit-secret-key-change-this-in-production}
+  expiration: ${JWT_EXPIRATION:3600000}
+  refresh-expiration: ${JWT_REFRESH_EXPIRATION:86400000}
+  rotation-threshold: ${JWT_ROTATION_THRESHOLD:0.3}
+
+aws:
+  region: ${AWS_REGION:us-east-1}
+  dynamodb:
+    table:
+      sessions: ${DYNAMODB_SESSIONS_TABLE:iam_sessions}
+      revocations: ${DYNAMODB_REVOCATIONS_TABLE:iam_token_revocations}
+      audit-logs: ${DYNAMODB_AUDIT_LOGS_TABLE:iam_audit_logs}
+
+audit:
+  enabled: ${AUDIT_ENABLED:true}
+  retention-days: ${AUDIT_RETENTION_DAYS:90}
+
+server:
+  port: ${SERVER_PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.iam: ${LOG_LEVEL:INFO}
+    org.springframework.security: ${SECURITY_LOG_LEVEL:WARN}
+
