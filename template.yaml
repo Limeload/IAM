@@ -1,0 +1,57 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Identity Access Manager - Token Verifier Lambda Function
+
+Parameters:
+  JwtSecret:
+    Type: String
+    Description: JWT Secret Key
+    NoEcho: true
+  RevocationsTable:
+    Type: String
+    Description: DynamoDB table for token revocations
+    Default: iam_token_revocations
+  AuditLogsTable:
+    Type: String
+    Description: DynamoDB table for audit logs
+    Default: iam_audit_logs
+  AwsRegion:
+    Type: String
+    Description: AWS Region
+    Default: us-east-1
+
+Resources:
+  TokenVerifierFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: target/identity-access-manager-1.0.0.jar
+      Handler: com.iam.lambda.TokenVerifierHandler
+      Runtime: java17
+      Timeout: 30
+      MemorySize: 512
+      Environment:
+        Variables:
+          JWT_SECRET: !Ref JwtSecret
+          REVOCATIONS_TABLE: !Ref RevocationsTable
+          AUDIT_LOGS_TABLE: !Ref AuditLogsTable
+          AWS_REGION: !Ref AwsRegion
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref RevocationsTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref AuditLogsTable
+      Events:
+        ApiEvent:
+          Type: Api
+          Properties:
+            Path: /verify
+            Method: GET
+
+Outputs:
+  TokenVerifierApi:
+    Description: API Gateway endpoint URL for Token Verifier function
+    Value: !Sub https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/verify
+  TokenVerifierFunctionArn:
+    Description: Token Verifier Lambda Function ARN
+    Value: !GetAtt TokenVerifierFunction.Arn
+
