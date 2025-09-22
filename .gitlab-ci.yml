@@ -1,0 +1,146 @@
+stages:
+  - build
+  - test
+  - package
+  - deploy-dev
+  - deploy-staging
+  - deploy-prod
+
+variables:
+  MAVEN_OPTS: "-Dmaven.repo.local=.m2/repository"
+  MAVEN_CLI_OPTS: "--batch-mode --errors --fail-at-end --show-version"
+
+cache:
+  paths:
+    - .m2/repository
+
+build:
+  stage: build
+  image: maven:3.9-eclipse-temurin-17
+  script:
+    - mvn $MAVEN_CLI_OPTS clean compile
+  artifacts:
+    paths:
+      - target/classes
+    expire_in: 1 hour
+
+test:
+  stage: test
+  image: maven:3.9-eclipse-temurin-17
+  script:
+    - mvn $MAVEN_CLI_OPTS test
+  coverage: '/Total.*?([0-9]{1,3})%/'
+  artifacts:
+    reports:
+      junit:
+        - target/surefire-reports/TEST-*.xml
+    paths:
+      - target/surefire-reports/
+    expire_in: 1 week
+
+package:
+  stage: package
+  image: maven:3.9-eclipse-temurin-17
+  script:
+    - mvn $MAVEN_CLI_OPTS clean package -DskipTests
+  artifacts:
+    paths:
+      - target/*.jar
+    expire_in: 1 week
+  only:
+    - main
+    - develop
+    - tags
+
+deploy-dev:
+  stage: deploy-dev
+  image: amazon/aws-cli:latest
+  before_script:
+    - apk add --no-cache curl
+  script:
+    - |
+      echo "Deploying to DEV environment"
+      # Configure AWS credentials (should be set in CI/CD variables)
+      aws configure set aws_access_key_id $AWS_ACCESS_KEY_ID
+      aws configure set aws_secret_access_key $AWS_SECRET_ACCESS_KEY
+      aws configure set default.region $AWS_REGION_DEV
+      
+      # Deploy Lambda function
+      aws lambda update-function-code \
+        --function-name iam-token-verifier-dev \
+        --zip-file fileb://target/identity-access-manager-1.0.0.jar || \
+      aws lambda create-function \
+        --function-name iam-token-verifier-dev \
+        --runtime java17 \
+        --role $LAMBDA_ROLE_ARN_DEV \
+        --handler com.iam.lambda.TokenVerifierHandler \
+        --zip-file fileb://target/identity-access-manager-1.0.0.jar \
+        --environment Variables="{JWT_SECRET=$JWT_SECRET_DEV,REVOCATIONS_TABLE=iam_token_revocations_dev,AUDIT_LOGS_TABLE=iam_audit_logs_dev,AWS_REGION=$AWS_REGION_DEV}"
+      
+      # Deploy Spring Boot application (if using ECS/EC2)
+      # Add your deployment commands here
+  environment:
+    name: development
+    url: https://dev.iam.example.com
+  only:
+    - develop
+    - main
+
+deploy-staging:
+  stage: deploy-staging
+  image: amazon/aws-cli:latest
+  before_script:
+    - apk add --no-cache curl
+  script:
+    - |
+      echo "Deploying to STAGING environment"
+      aws configure set aws_access_key_id $AWS_ACCESS_KEY_ID
+      aws configure set aws_secret_access_key $AWS_SECRET_ACCESS_KEY
+      aws configure set default.region $AWS_REGION_STAGING
+      
+      aws lambda update-function-code \
+        --function-name iam-token-verifier-staging \
+        --zip-file fileb://target/identity-access-manager-1.0.0.jar || \
+      aws lambda create-function \
+        --function-name iam-token-verifier-staging \
+        --runtime java17 \
+        --role $LAMBDA_ROLE_ARN_STAGING \
+        --handler com.iam.lambda.TokenVerifierHandler \
+        --zip-file fileb://target/identity-access-manager-1.0.0.jar \
+        --environment Variables="{JWT_SECRET=$JWT_SECRET_STAGING,REVOCATIONS_TABLE=iam_token_revocations_staging,AUDIT_LOGS_TABLE=iam_audit_logs_staging,AWS_REGION=$AWS_REGION_STAGING}"
+  environment:
+    name: staging
+    url: https://staging.iam.example.com
+  only:
+    - main
+  when: manual
+
+deploy-prod:
+  stage: deploy-prod
+  image: amazon/aws-cli:latest
+  before_script:
+    - apk add --no-cache curl
+  script:
+    - |
+      echo "Deploying to PRODUCTION environment"
+      aws configure set aws_access_key_id $AWS_ACCESS_KEY_ID
+      aws configure set aws_secret_access_key $AWS_SECRET_ACCESS_KEY
+      aws configure set default.region $AWS_REGION_PROD
+      
+      aws lambda update-function-code \
+        --function-name iam-token-verifier-prod \
+        --zip-file fileb://target/identity-access-manager-1.0.0.jar || \
+      aws lambda create-function \
+        --function-name iam-token-verifier-prod \
+        --runtime java17 \
+        --role $LAMBDA_ROLE_ARN_PROD \
+        --handler com.iam.lambda.TokenVerifierHandler \
+        --zip-file fileb://target/identity-access-manager-1.0.0.jar \
+        --environment Variables="{JWT_SECRET=$JWT_SECRET_PROD,REVOCATIONS_TABLE=iam_token_revocations_prod,AUDIT_LOGS_TABLE=iam_audit_logs_prod,AWS_REGION=$AWS_REGION_PROD}"
+  environment:
+    name: production
+    url: https://iam.example.com
+  only:
+    - tags
+  when: manual
+
